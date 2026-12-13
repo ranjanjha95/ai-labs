@@ -1,0 +1,10 @@
+target/
+.idea/
+*.iml
+.vscode/
+.env
+credentials.json
+tokens/
+data/memory.json
+
+INTERVIEW_GUIDE.md

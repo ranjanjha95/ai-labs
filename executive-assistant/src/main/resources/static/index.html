@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Executive Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm">
+        <div class="flex items-center gap-3">
+            <h1 class="text-lg font-semibold text-slate-900">AI Executive Assistant</h1>
+            <span id="status-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-200 text-slate-600">Checking status...</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="brief-btn" onclick="runBrief()" class="text-sm px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 transition">
+                Run Morning Brief Now
+            </button>
+            <button onclick="clearChat()" class="text-sm px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 transition">
+                Clear Chat
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Layout -->
+    <div class="flex flex-1 overflow-hidden">
+
+        <!-- Chat Panel -->
+        <main class="flex-1 flex flex-col bg-slate-50">
+            <div id="chat-box" class="flex-1 overflow-y-auto p-6 space-y-4">
+                <div class="text-sm text-slate-500 text-center">Ask me to check your schedule, book meetings, search Gmail, or draft emails.</div>
+            </div>
+
+            <div id="loading" class="hidden px-6 py-2 text-sm text-indigo-600 animate-pulse">
+                Assistant is thinking and calling tools...
+            </div>
+
+            <form onsubmit="sendMessage(event)" class="p-4 bg-white border-t flex gap-2">
+                <input id="msg-input" type="text" placeholder="e.g., What's on my calendar tomorrow?" required
+                       class="flex-1 border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button type="submit" class="px-5 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800">
+                    Send
+                </button>
+            </form>
+        </main>
+
+        <!-- Live Memory Sidebar -->
+        <aside class="w-80 bg-white border-l p-4 flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between mb-2">
+                <h2 class="text-sm font-semibold text-slate-700">Live Memory (memory.json)</h2>
+                <button onclick="loadMemory()" class="text-xs text-indigo-600 hover:underline">Refresh</button>
+            </div>
+            <pre id="memory-view" class="flex-1 overflow-y-auto text-xs bg-slate-900 text-emerald-300 p-3 rounded-lg whitespace-pre-wrap">{}</pre>
+        </aside>
+    </div>
+
+    <script>
+        const chatBox = document.getElementById('chat-box');
+        const msgInput = document.getElementById('msg-input');
+        const loading = document.getElementById('loading');
+        const memoryView = document.getElementById('memory-view');
+        const statusBadge = document.getElementById('status-badge');
+
+        function appendMessage(role, text) {
+            const div = document.createElement('div');
+            div.className = role === 'user'
+                ? 'ml-auto max-w-xl bg-indigo-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm text-sm whitespace-pre-wrap'
+                : 'mr-auto max-w-2xl bg-white border border-slate-200 text-slate-800 px-4 py-2.5 rounded-2xl rounded-bl-sm text-sm whitespace-pre-wrap shadow-sm';
+            div.textContent = text;
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        async function sendMessage(e) {
+            e.preventDefault();
+            const text = msgInput.value.trim();
+            if (!text) return;
+            msgInput.value = '';
+            appendMessage('user', text);
+            loading.classList.remove('hidden');
+
+            try {
+                const res = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text })
+                });
+                const data = await res.json();
+                appendMessage('assistant', data.reply || data.error || 'No response');
+                if (data.memory) memoryView.textContent = JSON.stringify(data.memory, null, 2);
+            } catch (err) {
+                appendMessage('assistant', 'Error: ' + err.message);
+            } finally {
+                loading.classList.add('hidden');
+            }
+        }
+
+        async function clearChat() {
+            await fetch('/api/chat/clear', { method: 'POST' });
+            chatBox.innerHTML = '<div class="text-sm text-slate-500 text-center">Chat history cleared.</div>';
+        }
+
+        async function runBrief() {
+            const btn = document.getElementById('brief-btn');
+            btn.disabled = true;
+            btn.textContent = 'Running Brief...';
+            try {
+                const res = await fetch('/api/brief', { method: 'POST' });
+                const data = await res.json();
+                appendMessage('assistant', '--- MORNING BRIEF ---\n' + data.brief + '\n\nEmail Status: ' + data.emailStatus);
+            } catch (err) {
+                appendMessage('assistant', 'Brief failed: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Run Morning Brief Now';
+            }
+        }
+
+        async function loadMemory() {
+            const res = await fetch('/api/memory');
+            const data = await res.json();
+            memoryView.textContent = JSON.stringify(data, null, 2);
+        }
+
+        async function loadStatus() {
+            const res = await fetch('/api/status');
+            const s = await res.json();
+            const ok = s.googleConnected && s.llmConfigured;
+            statusBadge.className = ok
+                ? 'text-xs px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800'
+                : 'text-xs px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+            statusBadge.textContent = `Google: ${s.googleConnected ? 'Connected' : 'Not Connected'} | LLM: ${s.llmConfigured ? s.llmProvider : 'Missing Key'}`;
+        }
+
+        loadStatus();
+        loadMemory();
+    </script>
+</body>
+</html>

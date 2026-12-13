@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+.vscode/
+.env
+credentials.json
+tokens/
+data/memory.json
